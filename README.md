@@ -1,52 +1,16 @@
-# React + Vite + CRXJS
+# GenovaAI V3 browser extension
 
-This template helps you quickly start developing Chrome extensions with React, TypeScript and Vite. It includes the CRXJS Vite plugin for seamless Chrome extension development.
+Manifest V3 browser extension for authorized study and practice, using an account's chosen provider on GenovaAI V3.
 
-## Features
-
-- React with TypeScript
-- TypeScript support
-- Vite build tool
-- CRXJS Vite plugin integration
-- Chrome extension manifest configuration
-
-## Quick Start
-
-1. Install dependencies:
-
-```bash
-npm install
-```
-
-2. Start development server:
-
-```bash
-npm run dev
-```
-
-3. Open Chrome and navigate to `chrome://extensions/`, enable "Developer mode", and load the unpacked extension from the `dist` directory.
-
-4. Build for production:
-
-```bash
+## Build
+```sh
+npm ci
 npm run build
 ```
 
-## Project Structure
+Load dist/ as an unpacked extension in Chrome/Chromium. ZIP is generated under release/. The active staging endpoint is https://genova.genfity.my.id; local development endpoint is http://localhost:8090. The extension never stores a provider API key. Authentication tokens are stored in trusted session storage, and session selection is explicit.
 
-- `src/popup/` - Extension popup UI
-- `src/content/` - Content scripts
-- `manifest.config.ts` - Chrome extension manifest configuration
+## Review
+Open the side panel, sign in, select a study session, and review selected text or a user-triggered visible-tab capture (Ctrl+Shift+G). Preview the content, confirm permitted use, and submit. Text-only providers use local OCR on the server. Results show explanations, supporting sources and evidence status. No hidden answer markers, no automatic submission, no persistent screenshot storage in the extension.
 
-## Documentation
-
-- [React Documentation](https://reactjs.org/)
-- [Vite Documentation](https://vitejs.dev/)
-- [CRXJS Documentation](https://crxjs.dev/vite-plugin)
-
-## Chrome Extension Development Notes
-
-- Use `manifest.config.ts` to configure your extension
-- The CRXJS plugin automatically handles manifest generation
-- Content scripts should be placed in `src/content/`
-- Popup UI should be placed in `src/popup/`
+The old signing key and packaged CRX are no longer tracked on this branch. Rotate the signing key if it was ever used publicly; removing it from the current tree does not erase Git history.
