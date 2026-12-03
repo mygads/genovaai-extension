@@ -1,13 +1,14 @@
 {
   "name": "genovaai-extension",
   "type": "module",
-  "version": "3.0.0",
+  "version": "3.0.1",
   "private": true,
   "displayName": "Genova AI - Simple AI Assistant",
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "test": "node --test tests/*.test.mjs"
   },
   "dependencies": {
     "react": "^19.1.0",

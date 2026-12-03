@@ -1,0 +1,7 @@
+export type Scope={accountId:string;base:string;sessionId:string};
+export function sameScope(a:Scope,b:Scope){return a.accountId===b.accountId&&a.base===b.base&&a.sessionId===b.sessionId;}
+export function assertScope(a:Scope,b:Scope){if(!sameScope(a,b))throw Error('SESSION_CHANGED');}
+export function assertDraft(draft:{id:string;accountId:string;sessionId:string;imageData?:string}|undefined,expectedId:unknown,scope:Scope){
+ if(!draft?.imageData||typeof expectedId!=='string'||draft.id!==expectedId||draft.accountId!==scope.accountId||draft.sessionId!==scope.sessionId)throw Error('DRAFT_CHANGED');
+ return draft.imageData;
+}

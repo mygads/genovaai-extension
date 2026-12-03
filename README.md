@@ -14,3 +14,8 @@ Load dist/ as an unpacked extension in Chrome/Chromium. ZIP is generated under r
 Open the side panel, sign in, select a study session, and review selected text or a user-triggered visible-tab capture (Ctrl+Shift+G). Preview the content, confirm permitted use, and submit. Text-only providers use local OCR on the server. Results show explanations, supporting sources and evidence status. No hidden answer markers, no automatic submission, no persistent screenshot storage in the extension.
 
 The old signing key and packaged CRX are no longer tracked on this branch. Rotate the signing key if it was ever used publicly; removing it from the current tree does not erase Git history.
+
+## Release 3.0.1
+Use the GitHub Releases ZIP, extract it, and load its directory as an unpacked Chrome extension.
+Verify the downloaded ZIP with the SHA256SUMS.txt file attached to the release. This is not a signed CRX.
+Run npm test to check account/session/draft scope isolation.
