@@ -1,207 +1,81 @@
-// Background service worker for Genova AI Extension (Backend Integration)
-import { isAuthenticated, getCurrentSessionId } from '../shared/storage';
-import { askQuestion, refreshAccessToken } from '../shared/api';
-import type { GenovaMessage } from '../shared/types';
-
-const CONTEXT_MENU_ID = 'genovaai-analyze';
-
-// Initialize context menu when extension is installed or updated
-chrome.runtime.onInstalled.addListener(() => {
-  try {
-    chrome.contextMenus.create({
-      id: CONTEXT_MENU_ID,
-      title: 'Genova AI',
-      contexts: ['selection'],
-    });
-    console.log('✅ Context menu created');
-  } catch (error) {
-    console.error('❌ Failed to create context menu:', error);
-  }
-
-  // Set up token refresh alarm (every 23 hours to keep tokens fresh before expiry)
-  // Token expires in 7 days, refresh daily to keep it active
-  chrome.alarms.create('refreshToken', { periodInMinutes: 1380 }); // 23 hours
-  
-  // Set up session check alarm (every 30 minutes for reasonable monitoring)
-  chrome.alarms.create('checkSession', { periodInMinutes: 30 });
-  
-  console.log('Genova AI Extension (Backend) installed');
-});
-
-// Handle token refresh alarm
-chrome.alarms.onAlarm.addListener(async (alarm) => {
-  if (alarm.name === 'refreshToken') {
-    const isAuth = await isAuthenticated();
-    if (isAuth) {
-      console.log('🔄 Auto-refreshing access token (scheduled check)...');
-      const success = await refreshAccessToken();
-      if (success) {
-        console.log('✅ Token refreshed successfully');
-      } else {
-        console.error('❌ Token refresh failed - session may be invalid');
-        // Show notification to user
-        try {
-          if (chrome.notifications) {
-            chrome.notifications.create({
-              type: 'basic',
-              iconUrl: chrome.runtime.getURL('icons/icon128.png'),
-              title: 'Genova AI Session Issue',
-              message: 'Could not refresh your session. Please login again.',
-              priority: 2,
-            });
-          }
-        } catch (notifError) {
-          console.warn('Could not show notification:', notifError);
-        }
-      }
-    } else {
-      console.log('⏭️ Skipping token refresh - not authenticated');
-    }
-  }
-  
-  if (alarm.name === 'checkSession') {
-    const isAuth = await isAuthenticated();
-    if (!isAuth) {
-      console.log('⏭️ Not authenticated - skipping session check');
-      // Don't show notification, user already logged out or never logged in
-    } else {
-      console.log('✅ Session is still valid');
-    }
-  }
-});
-
-// Handle messages from content script
-chrome.runtime.onMessage.addListener((request, _sender, sendResponse) => {
-  if (request.type === 'CHECK_AUTH') {
-    isAuthenticated().then((isAuth) => {
-      sendResponse({ authenticated: isAuth });
-    });
-    return true; // Keep channel open for async response
-  }
-  
-  if (request.type === 'GET_SESSION_ID') {
-    getCurrentSessionId().then((sessionId) => {
-      sendResponse({ sessionId });
-    });
-    return true;
-  }
-});
-
-// Handle context menu clicks
-chrome.contextMenus.onClicked.addListener(async (info, tab) => {
-  if (info.menuItemId !== CONTEXT_MENU_ID || !tab?.id) {
-    return;
-  }
-
-  const selectedText = info.selectionText;
-  if (!selectedText || selectedText.trim() === '') {
-    sendErrorToTab(tab.id, 'No text selected');
-    return;
-  }
-
-  try {
-    console.log('🔍 Checking authentication...');
-    
-    // Check authentication
-    const isAuth = await isAuthenticated();
-    console.log('🔐 isAuthenticated result:', isAuth);
-    
-    if (!isAuth) {
-      console.error('❌ Not authenticated!');
-      sendErrorToTab(tab.id, 'Your session has expired. Please login again in Settings.');
-      // Show notification
-      try {
-        if (chrome.notifications) {
-          chrome.notifications.create({
-            type: 'basic',
-            iconUrl: chrome.runtime.getURL('icons/icon128.png'),
-            title: 'Login Required',
-            message: 'Please login in Genova AI extension settings to continue.',
-            priority: 2,
-          });
-        }
-      } catch (notifError) {
-        console.warn('Could not show notification:', notifError);
-      }
-      return;
-    }
-
-    console.log('🚀 Processing question with Genova AI (Backend)...');
-    console.log('📝 Question:', selectedText.substring(0, 100) + '...');
-
-    // Show loading indicator
-    try {
-      await chrome.tabs.sendMessage(tab.id, {
-        type: 'GENOVA_LOADING',
-      } as GenovaMessage);
-      console.log('✨ Loading indicator sent');
-    } catch (loadingError) {
-      console.warn('⚠️ Could not send loading indicator:', loadingError);
-    }
-
-    // Call backend API (backend will auto-select active session)
-    console.log('📡 Calling askQuestion API...');
-    const result = await askQuestion(null, selectedText);
-    console.log('📦 API result:', { success: result.success, error: result.error, hasData: !!result.data });
-
-    if (!result.success) {
-      console.error('❌ API call failed:', result.error);
-      throw new Error(result.error || 'Failed to get answer');
-    }
-
-    const answer = result.data?.answer || 'No answer received';
-
-    console.log('✅ Answer received from backend');
-    console.log('📊 History ID:', result.data?.historyId);
-    console.log('📝 Answer preview:', answer.substring(0, 100) + '...');
-
-    // Send result to content script
-    const message: GenovaMessage = {
-      type: 'GENOVA_RESULT',
-      answer,
-    };
-
-    try {
-      await chrome.tabs.sendMessage(tab.id, message);
-      console.log('✅ Message sent to tab successfully');
-    } catch (sendError) {
-      console.error('Failed to send message to tab:', sendError);
-      console.warn('Content script may not be available on this page');
-    }
-  } catch (error) {
-    console.error('❌ Error in background script:', error);
-    console.error('Error details:', {
-      name: error instanceof Error ? error.name : 'Unknown',
-      message: error instanceof Error ? error.message : String(error),
-      stack: error instanceof Error ? error.stack : 'No stack trace'
-    });
-    
-    const errorMessage = error instanceof Error ? error.message : 'An error occurred';
-    await sendErrorToTab(tab.id, errorMessage);
-  }
-});
-
-/**
- * Send error message to tab
- */
-async function sendErrorToTab(tabId: number, error: string): Promise<void> {
-  const message: GenovaMessage = {
-    type: 'GENOVA_ERROR',
-    error,
-  };
-  
-  try {
-    await chrome.tabs.sendMessage(tabId, message);
-    console.log('✅ Error message sent to tab');
-  } catch (sendError) {
-    console.error('Failed to send error message to tab:', sendError);
-    console.warn('Content script may not be available on this page');
-  }
+import {BASES,type Account,type Draft,type State,type StudyRequest} from '../shared/v3';
+type Auth={account:Account;accessToken:string;refreshToken:string};
+type Storage={auth?:Auth;base?:string;sessionId?:string;draft?:Draft;pending?:{sessionId:string;requestId:string}};
+const read=async()=>await chrome.storage.session.get(['auth','base','sessionId','draft','pending']) as Storage;
+const currentBase=(s:Storage)=>BASES.includes(s.base as typeof BASES[number])?s.base!:BASES[0];
+const write=(data:Record<string,unknown>)=>chrome.storage.session.set(data);
+const clear=()=>chrome.storage.session.remove(['auth','sessionId','draft','pending']);
+const menuId='genova-study-selection';
+chrome.runtime.onInstalled.addListener(()=>{void chrome.contextMenus.removeAll().then(()=>chrome.contextMenus.create({id:menuId,title:'Review selected study text',contexts:['selection']}));void chrome.sidePanel.setPanelBehavior({openPanelOnActionClick:true});void chrome.storage.session.setAccessLevel({accessLevel:'TRUSTED_CONTEXTS'});});
+class HttpError extends Error{constructor(public code:string,public status:number){super(code);}}
+async function raw<T>(base:string,path:string,method='GET',data?:unknown,access?:string){
+ const headers:Record<string,string>={};if(data!==undefined)headers['Content-Type']='application/json';if(access)headers.Authorization='Bearer '+access;
+ const response=await fetch(base+'/api/v3/'+path,{method,headers,body:data===undefined?undefined:JSON.stringify(data),cache:'no-store',credentials:'omit',signal:AbortSignal.timeout(35000)});
+ const body=await response.json().catch(()=>({}));if(!response.ok||!body.success)throw new HttpError(body.error?.code||'SERVER_UNAVAILABLE',response.status);
+ return body.data as T;
 }
-
-// Handle extension icon click - open options page
-chrome.action.onClicked.addListener(() => {
-  chrome.runtime.openOptionsPage();
-});
-
-console.log('Genova AI Background Service Worker (Backend) loaded');
+let refreshing:Promise<Auth>|null=null;
+async function renew(s:Storage){
+ if(!s.auth)throw new Error('UNAUTHORIZED');
+ const old=s.auth;
+ refreshing??=(async()=>{const r=await raw<{accessToken:string;refreshToken:string}>(currentBase(s),'auth/refresh','POST',{client:'extension',refreshToken:old.refreshToken});const latest=await read();if(latest.auth?.refreshToken!==old.refreshToken||currentBase(latest)!==currentBase(s))throw Error('ACCOUNT_CHANGED');const auth={...old,...r};await write({auth});return auth;})().finally(()=>{refreshing=null});
+ return refreshing;
+}
+async function api<T>(path:string,method='GET',data?:unknown){
+ const s=await read();if(!s.auth)throw Error('UNAUTHORIZED');
+ try{return await raw<T>(currentBase(s),path,method,data,s.auth.accessToken);}catch(e){if(!(e instanceof HttpError&&e.status===401))throw e;const latest=await read();if(!latest.auth||latest.auth.account.id!==s.auth.account.id||currentBase(latest)!==currentBase(s))throw Error('ACCOUNT_CHANGED');let auth:Auth;
+ try{auth=latest.auth.accessToken!==s.auth.accessToken?latest.auth:await renew(latest);}catch(error){if(error instanceof HttpError&&error.status===401)await clear();throw error;}
+ return raw<T>(currentBase(s),path,method,data,auth.accessToken);}
+}
+async function publicState():Promise<State>{const s=await read();return {account:s.auth?.account||null,base:currentBase(s),sessionId:s.sessionId||'',draft:s.draft||null,pending:s.pending||null};}
+async function makeDraft(question:string,tabId?:number,imageData?:string){const s=await read();if(!s.auth)throw Error('UNAUTHORIZED');if(!s.sessionId)throw Error('SELECT_SESSION_FIRST');await write({draft:{question:question.slice(0,16000),tabId,imageData,accountId:s.auth.account.id,sessionId:s.sessionId}});}
+async function capture(windowId?:number){
+ const s=await read();if(!s.auth||!s.sessionId)throw Error('SELECT_SESSION_FIRST');
+ const tabs=await chrome.tabs.query({active:true,currentWindow:windowId===undefined,windowId});const tab=tabs[0];if(!tab?.id)throw Error('NO_ACTIVE_TAB');
+ const data=await chrome.tabs.captureVisibleTab(tab.windowId,{format:'jpeg',quality:70});
+ if(data.length>2000000)throw Error('IMAGE_TOO_LARGE');
+ await makeDraft('Explain the visible study material and cite relevant session sources when possible.',tab.id,data);
+}
+chrome.contextMenus.onClicked.addListener((info,tab)=>{if(info.menuItemId!==menuId||!tab?.id||!info.selectionText)return;void chrome.sidePanel.open({tabId:tab.id}).catch(()=>{});void makeDraft(info.selectionText,tab.id).catch(e=>write({lastError:e instanceof Error?e.message:'CAPTURE_FAILED'}));});
+chrome.commands.onCommand.addListener((command,tab)=>{if(command!=='capture-study-image'||!tab?.id)return;void chrome.sidePanel.open({tabId:tab.id}).catch(()=>{});void capture(tab.windowId).catch(e=>write({lastError:e instanceof Error?e.message:'CAPTURE_FAILED'}));});
+function object(v:unknown):Record<string,unknown>{return v&&typeof v==='object'?v as Record<string,unknown>:{};}
+async function handle(input:unknown){
+ const m=object(input),type=m.type;
+ if(type==='state')return publicState();
+ if(type==='lastError'){const s=await chrome.storage.session.get('lastError');await chrome.storage.session.remove('lastError');return s.lastError||null;}
+ if(type==='setBase'){if(!BASES.includes(m.base as typeof BASES[number]))throw Error('INVALID_SERVER');await clear();await write({base:m.base});return publicState();}
+ if(type==='login'){
+  const s=await read();if(typeof m.email!=='string'||typeof m.password!=='string')throw Error('INVALID_CREDENTIALS');
+  const auth=await raw<{user:Account;accessToken:string;refreshToken:string}>(currentBase(s),'auth/login','POST',{client:'extension',email:m.email,password:m.password});
+  await clear();await write({auth:{account:auth.user,accessToken:auth.accessToken,refreshToken:auth.refreshToken}});return publicState();
+ }
+ if(type==='logout'){try{await api('auth/logout','POST',{})}finally{await clear()}return publicState();}
+ if(type==='sessions')return api('sessions');
+ if(type==='provider')return api('provider');
+ if(type==='selectSession'){
+  if(typeof m.sessionId!=='string')throw Error('SELECT_SESSION_FIRST');
+  await api('sessions/'+encodeURIComponent(m.sessionId));await write({sessionId:m.sessionId});await chrome.storage.session.remove(['draft','pending']);return publicState();
+ }
+ if(type==='capture'){await capture();return publicState();}
+ if(type==='clearDraft'){await chrome.storage.session.remove('draft');return publicState();}
+ if(type==='submit'){
+  const s=await read();if(!s.auth||!s.sessionId||m.allowed!==true)throw Error('CONFIRM_PERMITTED_USE');
+  if(typeof m.question!=='string'||!m.question.trim()||typeof m.idempotencyKey!=='string')throw Error('INVALID_INPUT');
+  if(m.includeImage===true&&(!s.draft?.imageData||s.draft.accountId!==s.auth.account.id||s.draft.sessionId!==s.sessionId))throw Error('DRAFT_CHANGED');
+  const r=await api<StudyRequest>('sessions/'+s.sessionId+'/requests','POST',{question:m.question,mode:m.mode||'auto',idempotencyKey:m.idempotencyKey,imageData:m.includeImage===true?s.draft?.imageData:undefined});
+  const latest=await read();if(latest.auth?.account.id!==s.auth.account.id||latest.sessionId!==s.sessionId)throw Error('SESSION_CHANGED');
+  await write({pending:{sessionId:s.sessionId,requestId:r.id}});await chrome.storage.session.remove('draft');return r;
+ }
+ if(type==='history'){const s=await read();if(!s.sessionId)throw Error('SELECT_SESSION_FIRST');return api('sessions/'+s.sessionId+'/requests');}
+ if(type==='status'||type==='cancel'){
+  const s=await read();if(!s.sessionId||typeof m.requestId!=='string')throw Error('SELECT_SESSION_FIRST');
+  return api('sessions/'+s.sessionId+'/requests/'+encodeURIComponent(m.requestId)+(type==='cancel'?'/cancel':''),type==='cancel'?'POST':'GET',type==='cancel'?{}:undefined);
+ }
+ // Explicit visible notice only; never inject answer markers or inspect page answers.
+ if(type==='showReviewNotice'){
+  const [tab]=await chrome.tabs.query({active:true,currentWindow:true});if(!tab?.id)throw Error('NO_ACTIVE_TAB');
+  await chrome.scripting.executeScript({target:{tabId:tab.id},func:()=>{const id='genova-study-review-notice';document.getElementById(id)?.remove();const el=document.createElement('div');el.id=id;el.setAttribute('role','status');Object.assign(el.style,{position:'fixed',right:'16px',bottom:'16px',zIndex:'2147483647',background:'#fff',color:'#172033',border:'1px solid #dce1ea',borderRadius:'12px',padding:'12px 16px',boxShadow:'0 4px 20px #0002',font:'14px system-ui',display:'flex',gap:'12px',alignItems:'center'});const text=document.createElement('span');text.textContent='GenovaAI study review is available in the side panel.';const close=document.createElement('button');close.textContent='Dismiss';close.addEventListener('click',()=>el.remove());el.append(text,close);document.body.append(el);setTimeout(()=>el.remove(),10000);}});return {};
+ }
+ throw Error('UNKNOWN_ACTION');
+}
+chrome.runtime.onMessage.addListener((message,sender,respond)=>{if(sender.id!==chrome.runtime.id||!sender.url?.startsWith(chrome.runtime.getURL('')))return false;handle(message).then(data=>respond({ok:true,data}),error=>respond({ok:false,error:error instanceof Error?error.message:'UNEXPECTED_ERROR'}));return true;});

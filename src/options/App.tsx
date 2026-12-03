@@ -1,159 +1,31 @@
-import { useState, useEffect } from 'react';
-import { FaCog, FaRobot, FaHome } from 'react-icons/fa';
-import { isAuthenticated, getAuthData, type AuthData } from '../shared/storage';
-import { getProfile } from '../shared/api';
-import LoginPage from './components/LoginPage';
-import DashboardPage from './components/DashboardPage';
-import PreferencesPage from './components/PreferencesPage';
-import './styles.css';
-
-type TabType = 'dashboard' | 'preferences';
-
-function App() {
-  const [authenticated, setAuthenticated] = useState(false);
-  const [authData, setAuthData] = useState<AuthData | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [activeTab, setActiveTab] = useState<TabType>('dashboard');
-
-  useEffect(() => {
-    checkAuth();
-  }, []);
-
-  async function checkAuth() {
-    try {
-      console.log('[Options] Checking authentication...');
-      const isAuth = await isAuthenticated();
-      console.log('[Options] Is authenticated:', isAuth);
-      setAuthenticated(isAuth);
-      
-      if (isAuth) {
-        const data = await getAuthData();
-        console.log('[Options] Auth data:', data);
-        setAuthData(data);
-        
-        // Refresh user data from server
-        try {
-          const profileResult = await getProfile();
-          console.log('[Options] Profile result:', profileResult);
-          if (profileResult.success && profileResult.data) {
-            // Update auth data with fresh user info
-            if (data) {
-              data.user = profileResult.data;
-              setAuthData({ ...data });
-              console.log('[Options] Updated auth data with profile');
-            }
-          }
-        } catch (profileError) {
-          console.error('[Options] Profile fetch error:', profileError);
-          // Continue anyway with cached data
-        }
-      }
-      
-      setLoading(false);
-    } catch (error) {
-      console.error('[Options] checkAuth error:', error);
-      setLoading(false);
-      setAuthenticated(false);
-    }
-  }
-
-  function handleLoginSuccess() {
-    checkAuth();
-  }
-
-  if (loading) {
-    return (
-      <div className="app-container">
-        <div style={{ 
-          display: 'flex', 
-          alignItems: 'center', 
-          justifyContent: 'center', 
-          height: '100vh' 
-        }}>
-          <div style={{ textAlign: 'center' }}>
-            <FaCog className="fa-spin" style={{ fontSize: '48px', color: '#4CAF50' }} />
-            <p style={{ marginTop: '20px', color: '#666' }}>Loading...</p>
-          </div>
-        </div>
-      </div>
-    );
-  }
-
-  if (!authenticated) {
-    return <LoginPage onLoginSuccess={handleLoginSuccess} />;
-  }
-
-  return (
-    <div className="app-container">
-      <div className="app-header">
-        <div className="header-content">
-          <div className="logo-section">
-            <FaRobot className="logo-icon" />
-            <div>
-              <h1>Genova AI Extension</h1>
-              <div className="subtitle">
-                Welcome, {authData?.user.name || authData?.user.email}
-              </div>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      {/* Tab Navigation */}
-      <div style={{
-        display: 'flex',
-        gap: '5px',
-        borderBottom: '2px solid #e0e0e0',
-        padding: '0 30px',
-        background: 'white',
-      }}>
-        <button
-          onClick={() => setActiveTab('dashboard')}
-          style={{
-            padding: '15px 25px',
-            border: 'none',
-            borderBottom: activeTab === 'dashboard' ? '3px solid #4CAF50' : '3px solid transparent',
-            background: 'transparent',
-            cursor: 'pointer',
-            fontSize: '15px',
-            fontWeight: activeTab === 'dashboard' ? '600' : '500',
-            color: activeTab === 'dashboard' ? '#4CAF50' : '#666',
-            transition: 'all 0.2s',
-          }}
-        >
-          <FaHome style={{ marginRight: '8px' }} />
-          Dashboard
-        </button>
-        <button
-          onClick={() => setActiveTab('preferences')}
-          style={{
-            padding: '15px 25px',
-            border: 'none',
-            borderBottom: activeTab === 'preferences' ? '3px solid #2196F3' : '3px solid transparent',
-            background: 'transparent',
-            cursor: 'pointer',
-            fontSize: '15px',
-            fontWeight: activeTab === 'preferences' ? '600' : '500',
-            color: activeTab === 'preferences' ? '#2196F3' : '#666',
-            transition: 'all 0.2s',
-          }}
-        >
-          <FaCog style={{ marginRight: '8px' }} />
-          Preferences
-        </button>
-      </div>
-
-      <div className="app-content">
-        {activeTab === 'dashboard' && <DashboardPage />}
-        {activeTab === 'preferences' && <PreferencesPage />}
-      </div>
-
-      <footer className="app-footer">
-        <p>Genova AI v2.0 - AI-Powered Quiz Assistant</p>
-        <p className="footer-hint">Connected to backend server</p>
-      </footer>
-    </div>
-  );
+import {useEffect,useRef,useState,type FormEvent} from 'react';
+import {send,BASES,type State,type Session,type Provider,type StudyRequest} from '../shared/v3';
+const messages:Record<string,string>={UNAUTHORIZED:'Sign in to continue.',INVALID_CREDENTIALS:'Email or password is incorrect.',SELECT_SESSION_FIRST:'Select a session before capturing material.',PROVIDER_NOT_CONFIGURED:'Connect a model in the web workspace.',VISION_NOT_TESTED:'Your selected model has not passed the image test.',IMAGE_TOO_LARGE:'The captured image is too large. Use a smaller visible area.',SERVER_UNAVAILABLE:'The server is unavailable.',CONFIRM_PERMITTED_USE:'Confirm permitted study use first.'};
+const friendly=(e:unknown)=>{const code=e instanceof Error?e.message:String(e);return messages[code]||code.replace(/_/g,' ').toLowerCase()+'.';};
+const pending=(r:StudyRequest|null)=>r&&['queued','running'].includes(r.status);
+export default function App(){
+ const [state,setState]=useState<State|null>(null),[sessions,setSessions]=useState<Session[]>([]),[provider,setProvider]=useState<Provider|null>(null),[history,setHistory]=useState<StudyRequest[]>([]);
+ const [email,setEmail]=useState(''),[password,setPassword]=useState(''),[question,setQuestion]=useState(''),[mode,setMode]=useState('auto'),[allowed,setAllowed]=useState(false),[image,setImage]=useState<string|undefined>(),[request,setRequest]=useState<StudyRequest|null>(null),[error,setError]=useState(''),[busy,setBusy]=useState(false),[page,setPage]=useState<'review'|'history'>('review');
+ const generation=useRef(0),idempotency=useRef(''),draftRef=useRef('');
+ const base=state?.base||BASES[0];
+ async function sync(s?:State){
+  const next=s||await send<State>('state');setState(next);
+  if(next.draft){const fingerprint=JSON.stringify(next.draft);if(fingerprint!==draftRef.current){draftRef.current=fingerprint;setQuestion(next.draft.question);setImage(next.draft.imageData);setAllowed(false);idempotency.current='';}}
+  if(next.account){const g=generation.current;const [list,p]=await Promise.all([send<Session[]>('sessions'),send<Provider|null>('provider')]);if(g!==generation.current)return;setSessions(list);setProvider(p);if(next.pending&&next.pending.sessionId===next.sessionId)setRequest(await send<StudyRequest>('status',{requestId:next.pending.requestId}));}
+ }
+ useEffect(()=>{sync().catch(e=>setError(friendly(e)));const listener=(changes:Record<string,chrome.storage.StorageChange>,area:string)=>{if(area==='session'&&('draft'in changes||'lastError'in changes)){send<State>('state').then(next=>{setState(next);if(next.draft){draftRef.current=JSON.stringify(next.draft);setQuestion(next.draft.question);setImage(next.draft.imageData);setAllowed(false);idempotency.current='';}}).catch(()=>{});send<string|null>('lastError').then(v=>{if(v)setError(friendly(v));}).catch(()=>{});}};chrome.storage.onChanged.addListener(listener);return()=>chrome.storage.onChanged.removeListener(listener);},[]);
+ useEffect(()=>{if(!pending(request))return;const id=request!.id,g=generation.current;let inFlight=false;const timer=setInterval(()=>{if(inFlight)return;inFlight=true;send<StudyRequest>('status',{requestId:id}).then(r=>{if(g===generation.current)setRequest(r);}).catch(e=>{if(g===generation.current)setError(friendly(e));}).finally(()=>inFlight=false);},1500);return()=>clearInterval(timer);},[request?.id,request?.status]);
+ async function act(fn:()=>Promise<unknown>){setBusy(true);setError('');try{await fn();}catch(e){setError(friendly(e));}finally{setBusy(false);}}
+ const reset=()=>{generation.current++;setQuestion('');setImage(undefined);setAllowed(false);setRequest(null);setHistory([]);idempotency.current='';draftRef.current='';};
+ const login=(e:FormEvent)=>{e.preventDefault();void act(async()=>{reset();const s=await send<State>('login',{email,password});setPassword('');await sync(s)})};
+ const submit=(e:FormEvent)=>{e.preventDefault();void act(async()=>{idempotency.current||=crypto.randomUUID();const r=await send<StudyRequest>('submit',{question,mode,includeImage:!!image,allowed,idempotencyKey:idempotency.current});setRequest(r);setQuestion('');setImage(undefined);setAllowed(false);idempotency.current='';})};
+ if(!state)return <main><h1>GenovaAI</h1><p>Loading…</p>{error&&<p role="alert">{error}</p>}</main>;
+ return <main><header><div className="brand"><span>G</span><div><strong>GenovaAI</strong><small>Study workspace</small></div></div><a href={base+'/workspace'} target="_blank" rel="noreferrer">Dashboard ↗</a></header>{error&&<div role="alert" className="alert">{error}<button onClick={()=>setError('')} aria-label="Dismiss">×</button></div>}
+ {!state.account?<form className="card" onSubmit={login}><h2>Sign in</h2><p>Connect to your private study sessions.</p><label>Server<select value={base} onChange={e=>act(async()=>{reset();setState(await send<State>('setBase',{base:e.target.value}));})}><option value={BASES[0]}>GenovaAI production</option><option value={BASES[1]}>Local development</option></select></label><label>Email<input type="email" required value={email} onChange={e=>setEmail(e.target.value)}/></label><label>Password<input type="password" required value={password} onChange={e=>setPassword(e.target.value)}/></label><button className="primary" disabled={busy}>Sign in</button><a href={base+'/register'} target="_blank" rel="noreferrer">Create an account</a></form>:<>
+ <section className="card"><div className="row"><strong>{state.account.name||state.account.email}</strong><button onClick={()=>act(async()=>{reset();setState(await send<State>('logout'));setSessions([]);setProvider(null);})}>Sign out</button></div><label>Study session<select value={state.sessionId} disabled={busy} onChange={e=>act(async()=>{reset();await sync(await send<State>('selectSession',{sessionId:e.target.value}));})}><option value="" disabled>Select session</option>{sessions.map(s=><option key={s.id} value={s.id}>{s.name}</option>)}</select></label><small>{provider?provider.model:'No provider configured'} · {provider?.vision?'Vision tested':'Local OCR for image text'}</small><button onClick={()=>act(()=>sync())}>Refresh sessions</button></section>
+ <nav><button className={page==='review'?'active':''} onClick={()=>setPage('review')}>Review</button><button className={page==='history'?'active':''} onClick={()=>act(async()=>{setPage('history');setHistory(await send<StudyRequest[]>('history'));})}>History</button></nav>
+ {page==='review'&&<><form className="card" onSubmit={submit}><h2>Review study material</h2><p>Choose text using the context menu, or capture the current tab with Ctrl+Shift+G. Review before submitting.</p><button type="button" disabled={busy||!state.sessionId||!provider} onClick={()=>act(async()=>{await sync(await send<State>('capture'));})}>Capture visible tab</button>{image&&<><img src={image} alt="Captured study material preview"/><button type="button" onClick={()=>act(async()=>{setImage(undefined);setState(await send<State>('clearDraft'));idempotency.current='';})}>Remove capture</button></>}<label>Question<textarea required rows={5} value={question} maxLength={16000} onChange={e=>{setQuestion(e.target.value);idempotency.current='';}}/></label><label>Mode<select value={mode} onChange={e=>{setMode(e.target.value);idempotency.current=''}}><option value="fast">Fast</option><option value="auto">Auto</option><option value="deep">Deep review</option></select></label><label className="check"><input type="checkbox" checked={allowed} onChange={e=>setAllowed(e.target.checked)}/>I have permission to use AI for this study material and understand the review is processed by my configured provider; text-only models receive OCR text.</label><button className="primary" disabled={busy||!state.sessionId||!provider||!allowed||!question.trim()}>Submit for review</button></form>
+ {request&&<section className="card"><div className="row"><h2>Review result</h2><span className="badge">{request.status}</span></div>{request.errorCode&&<p role="alert">{friendly(request.errorCode)}</p>}{pending(request)&&<><p>Processing: {request.stage}</p><button disabled={busy} onClick={()=>act(async()=>{await send('cancel',{requestId:request.id});setRequest(await send<StudyRequest>('status',{requestId:request.id}));})}>Cancel</button></>}{request.answer&&<><span className="badge">{request.answer.evidenceStatus.replace(/_/g,' ')}</span><h3>{request.answer.answer}</h3><p>{request.answer.explanation}</p><small>Verification: {request.answer.verificationStatus}</small>{request.answer.citations.map((c,i)=><blockquote key={i}><strong>{c.documentName} · {c.locator}</strong><p>{c.quote}</p></blockquote>)}<button onClick={()=>act(()=>send('showReviewNotice'))}>Show visible review notice</button></>}</section>}</>}
+ {page==='history'&&<section className="card"><h2>Session history</h2>{history.length===0?<p>No requests yet.</p>:history.map(r=><button key={r.id} className="history" onClick={()=>{setRequest(r);setPage('review');}}><span>{r.question}</span><small>{r.status}</small></button>)}</section>}
+ </>}</main>;
 }
-
-export default App;
