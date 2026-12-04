@@ -15,7 +15,7 @@ export default defineConfig({
   plugins: [
     react(),
     crx({ manifest }),
-    zip({ outDir: 'release', outFileName: `crx-${name}-${version}.zip` }),
+    zip({ outDir: 'release', outFileName: `crx-${name}-${version}-${process.env.VITE_GENOVA_STORE_BUILD==='1'?'store':'dev'}.zip` }),
   ],
   server: {
     cors: {

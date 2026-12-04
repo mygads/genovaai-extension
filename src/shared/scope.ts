@@ -8,3 +8,6 @@ export function assertDraft(draft:{id:string;accountId:string;sessionId:string;i
 
 // A concrete window ID must not be combined with currentWindow:false.
 export function captureQuery(windowId?:number){return windowId===undefined?{active:true,currentWindow:true}:{active:true,windowId};}
+
+// Never reuse tokens from a development endpoint removed by a store build.
+export function safeStoredScope<T extends {base?:string;auth?:unknown;sessionId?:unknown;draft?:unknown;pending?:unknown}>(s:T,bases:readonly string[]):T|{base:string}{return s.base!==undefined&&!bases.includes(s.base)?{base:bases[0]}:s;}

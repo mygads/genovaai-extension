@@ -1,8 +1,8 @@
 import {BASES,type Account,type Draft,type State,type StudyRequest} from '../shared/v3';
-import {assertScope,assertDraft,captureQuery,type Scope} from '../shared/scope';
+import {assertScope,assertDraft,captureQuery,safeStoredScope,type Scope} from '../shared/scope';
 type Auth={account:Account;accessToken:string;refreshToken:string};
 type Storage={auth?:Auth;base?:string;sessionId?:string;draft?:Draft;pending?:{sessionId:string;requestId:string}};
-const read=async()=>await chrome.storage.session.get(['auth','base','sessionId','draft','pending']) as Storage;
+const read=async():Promise<Storage>=>safeStoredScope(await chrome.storage.session.get(['auth','base','sessionId','draft','pending']) as Storage,BASES);
 const currentBase=(s:Storage)=>BASES.includes(s.base as typeof BASES[number])?s.base!:BASES[0];
 const write=(data:Record<string,unknown>)=>chrome.storage.session.set(data);
 const scope=(s:Storage):Scope=>({accountId:s.auth?.account.id||'',base:currentBase(s),sessionId:s.sessionId||''});
@@ -14,7 +14,7 @@ chrome.runtime.onInstalled.addListener(()=>{void chrome.contextMenus.removeAll()
 class HttpError extends Error{constructor(public code:string,public status:number){super(code);}}
 async function raw<T>(base:string,path:string,method='GET',data?:unknown,access?:string){
  const headers:Record<string,string>={};if(data!==undefined)headers['Content-Type']='application/json';if(access)headers.Authorization='Bearer '+access;
- const response=await fetch(base+'/api/v3/'+path,{method,headers,body:data===undefined?undefined:JSON.stringify(data),cache:'no-store',credentials:'omit',signal:AbortSignal.timeout(35000)});
+ const response=await fetch(base+'/api/v3/'+path,{method,headers,body:data===undefined?undefined:JSON.stringify(data),cache:'no-store',credentials:'omit',redirect:'error',signal:AbortSignal.timeout(35000)});
  const body=await response.json().catch(()=>({}));if(!response.ok||!body.success)throw new HttpError(body.error?.code||'SERVER_UNAVAILABLE',response.status);
  return body.data as T;
 }
