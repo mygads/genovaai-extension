@@ -11,7 +11,7 @@ npm run build
 Load dist/ as an unpacked extension in Chrome/Chromium. ZIP is generated under release/. The active staging endpoint is https://genova.genfity.my.id; local development endpoint is http://localhost:8090. The extension never stores a provider API key. Authentication tokens are stored in trusted session storage, and session selection is explicit.
 
 ## Review
-Open the side panel, sign in, select a study session, and review selected text or a user-triggered visible-tab capture (Ctrl+Shift+G). Preview the content, confirm permitted use, and submit. Text-only providers use local OCR on the server. Results show explanations, supporting sources and evidence status. No hidden answer markers, no automatic submission, no persistent screenshot storage in the extension.
+Open the side panel, sign in, select a study session, and review selected text or a user-triggered visible-tab capture (default Ctrl+Shift+Y; check the actual assignment in Chrome's extension shortcut settings). Preview the content, confirm permitted use, and submit. Text-only providers use local OCR on the server. Results show explanations, supporting sources and evidence status. No hidden answer markers, no automatic submission, no persistent screenshot storage in the extension.
 
 The old signing key and packaged CRX are no longer tracked on this branch. Rotate the signing key if it was ever used publicly; removing it from the current tree does not erase Git history.
 

@@ -1,5 +1,5 @@
 import {BASES,type Account,type Draft,type State,type StudyRequest} from '../shared/v3';
-import {assertScope,assertDraft,type Scope} from '../shared/scope';
+import {assertScope,assertDraft,captureQuery,type Scope} from '../shared/scope';
 type Auth={account:Account;accessToken:string;refreshToken:string};
 type Storage={auth?:Auth;base?:string;sessionId?:string;draft?:Draft;pending?:{sessionId:string;requestId:string}};
 const read=async()=>await chrome.storage.session.get(['auth','base','sessionId','draft','pending']) as Storage;
@@ -34,16 +34,18 @@ async function api<T>(path:string,method='GET',data?:unknown,expected?:Storage){
 }
 async function publicState():Promise<State>{const s=await read();return {account:s.auth?.account||null,base:currentBase(s),sessionId:s.sessionId||'',draft:s.draft&&s.draft.accountId===s.auth?.account.id&&s.draft.sessionId===s.sessionId?s.draft:null,pending:s.auth&&s.pending?.sessionId===s.sessionId?s.pending||null:null};}
 async function makeDraft(question:string,tabId?:number,imageData?:string,expected?:Storage,epoch=accountEpoch,g=sessionEpoch){const s=expected||await read();if(!s.auth)throw Error('UNAUTHORIZED');if(!s.sessionId)throw Error('SELECT_SESSION_FIRST');await ensureScope(s,epoch,g);await write({draft:{id:crypto.randomUUID(),question:question.slice(0,16000),tabId,imageData,accountId:s.auth.account.id,sessionId:s.sessionId}});}
-async function capture(windowId?:number){
+async function capture(windowId?:number,expectedTabId?:number){
  const epoch=accountEpoch,g=sessionEpoch,s=await read();if(!s.auth||!s.sessionId)throw Error('SELECT_SESSION_FIRST');
- const tabs=await chrome.tabs.query({active:true,currentWindow:windowId===undefined,windowId});const tab=tabs[0];if(!tab?.id)throw Error('NO_ACTIVE_TAB');
+ const tabs=await chrome.tabs.query(captureQuery(windowId));const tab=tabs[0];if(!tab?.id)throw Error('NO_ACTIVE_TAB');
+ if(expectedTabId!==undefined&&expectedTabId!==tab.id)throw Error('TAB_CHANGED');
+ if(!tab.url||!/^https?:\/\//i.test(tab.url))throw Error('NO_STUDY_PAGE');
  const data=await chrome.tabs.captureVisibleTab(tab.windowId,{format:'jpeg',quality:70});
  if(data.length>2000000)throw Error('IMAGE_TOO_LARGE');
  const [latestTab]=await chrome.tabs.query({active:true,windowId:tab.windowId});if(latestTab?.id!==tab.id)throw Error('TAB_CHANGED');
  await makeDraft('Explain the visible study material and cite relevant session sources when possible.',tab.id,data,s,epoch,g);
 }
 chrome.contextMenus.onClicked.addListener((info,tab)=>{if(info.menuItemId!==menuId||!tab?.id||!info.selectionText)return;void chrome.sidePanel.open({tabId:tab.id}).catch(()=>{});void makeDraft(info.selectionText,tab.id).catch(e=>write({lastError:e instanceof Error?e.message:'CAPTURE_FAILED'}));});
-chrome.commands.onCommand.addListener((command,tab)=>{if(command!=='capture-study-image'||!tab?.id)return;void chrome.sidePanel.open({tabId:tab.id}).catch(()=>{});void capture(tab.windowId).catch(e=>write({lastError:e instanceof Error?e.message:'CAPTURE_FAILED'}));});
+chrome.commands.onCommand.addListener((command,tab)=>{if(command!=='capture-study-image'||!tab?.id)return;void chrome.sidePanel.open({tabId:tab.id}).catch(()=>{});void capture(tab.windowId,tab.id).catch(e=>write({lastError:e instanceof Error?e.message:'CAPTURE_FAILED'}));});
 function object(v:unknown):Record<string,unknown>{return v&&typeof v==='object'?v as Record<string,unknown>:{};}
 async function handle(input:unknown){
  const m=object(input),type=m.type;

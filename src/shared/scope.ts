@@ -5,3 +5,6 @@ export function assertDraft(draft:{id:string;accountId:string;sessionId:string;i
  if(!draft?.imageData||typeof expectedId!=='string'||draft.id!==expectedId||draft.accountId!==scope.accountId||draft.sessionId!==scope.sessionId)throw Error('DRAFT_CHANGED');
  return draft.imageData;
 }
+
+// A concrete window ID must not be combined with currentWindow:false.
+export function captureQuery(windowId?:number){return windowId===undefined?{active:true,currentWindow:true}:{active:true,windowId};}
