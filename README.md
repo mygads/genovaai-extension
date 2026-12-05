@@ -15,7 +15,7 @@ Open the side panel, sign in, select a study session, and review selected text o
 
 The old signing key and packaged CRX are no longer tracked on this branch. Rotate the signing key if it was ever used publicly; removing it from the current tree does not erase Git history.
 
-## Release 3.0.3
+## Release 3.0.4
 Use the GitHub Releases ZIP, extract it, and load its directory as an unpacked Chrome extension.
 Verify the downloaded ZIP with the SHA256SUMS.txt file attached to the release. This is not a signed CRX.
 Run npm test to check account/session/draft scope isolation.

@@ -1,5 +1,5 @@
 import {defineManifest} from '@crxjs/vite-plugin';
-import pkg from './package.json';
+import pkg from './package.json' with { type: 'json' };
 const storeBuild=process.env.VITE_GENOVA_STORE_BUILD==='1';
 export default defineManifest({
  manifest_version:3,name:'GenovaAI - Study Workspace',version:pkg.version,
